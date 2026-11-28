@@ -9,6 +9,11 @@ It answers the same endpoints the app uses (/api/tags, /api/ps, /api/pull,
                          reports a failed pull/chat inside a 200 response
   - "slow-model"      -> download that streams slowly (for UI tests)
   - "notfound-model"  -> chat answered with HTTP 404 and an error message
+  - "other-model"     -> a second installed model (for model-switch tests)
+  - "slow-chat"       -> chat reply that streams slowly (for "New chat" tests)
+
+Every chat request is recorded in CHAT_REQUESTS, so tests can check exactly
+which messages the app sent to the model.
 
 Standard library only. Runs on a random free port on 127.0.0.1.
 """
@@ -22,7 +27,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 INSTALLED = [
     {"name": "good-model", "size": 2_000_000_000, "modified_at": "2026-11-01T10:00:00Z"},
+    {"name": "other-model", "size": 1_000_000_000, "modified_at": "2026-10-15T10:00:00Z"},
 ]
+
+CHAT_REQUESTS = []   # bodies of every /api/chat request, newest last
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -41,11 +49,14 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson")
         self.end_headers()
-        for line in lines:
-            self.wfile.write((json.dumps(line) + "\n").encode("utf-8"))
-            self.wfile.flush()
-            if delay:
-                time.sleep(delay)
+        try:
+            for line in lines:
+                self.wfile.write((json.dumps(line) + "\n").encode("utf-8"))
+                self.wfile.flush()
+                if delay:
+                    time.sleep(delay)
+        except (BrokenPipeError, ConnectionResetError):
+            pass   # the app hung up early (e.g. "New chat"); that's allowed
 
     def _body(self):
         length = int(self.headers.get("Content-Length", 0))
@@ -83,7 +94,13 @@ class _Handler(BaseHTTPRequestHandler):
                     {"status": "success"},
                 ])
         elif self.path == "/api/chat":
-            if name == "notfound-model":
+            CHAT_REQUESTS.append(body)
+            if name == "slow-chat":
+                self._stream([
+                    {"message": {"role": "assistant", "content": f"slow part {i}. "}, "done": False}
+                    for i in range(8)
+                ] + [{"message": {"role": "assistant", "content": ""}, "done": True}], delay=0.3)
+            elif name == "notfound-model":
                 # Real Ollama answers an unknown chat model with HTTP 404.
                 self._json({"error": "model 'notfound-model' not found"}, 404)
             elif name == "missing-model":

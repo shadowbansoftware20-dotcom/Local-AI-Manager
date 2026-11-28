@@ -28,9 +28,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 _TMP = tempfile.mkdtemp(prefix="shadowban_test_")
 os.environ["APPDATA"] = _TMP
 
+import gc  # noqa: E402
 import logging  # noqa: E402
+import threading  # noqa: E402
 
 import app  # noqa: E402
+import fake_ollama  # noqa: E402
 from fake_ollama import FakeOllama  # noqa: E402
 
 # Tests trigger errors on purpose; keep the app's error log out of the output.
@@ -59,7 +62,7 @@ class ClientTests(unittest.TestCase):
 
     def test_tags_lists_installed_models(self):
         names = [m["name"] for m in self.client.tags()["models"]]
-        self.assertEqual(names, ["good-model"])
+        self.assertEqual(names, ["good-model", "other-model"])
 
     def test_good_pull_reports_progress(self):
         seen = []
@@ -165,7 +168,8 @@ class SettingsTests(unittest.TestCase):
 # GUI tests (real ShadowbanApp window, unchanged app.py)
 # --------------------------------------------------------------------------
 @unittest.skipUnless(HAVE_GUI, "Tkinter display not available")
-class GuiTests(unittest.TestCase):
+class GuiBase(unittest.TestCase):
+    """Starts the real app against the fake server. Holds no tests itself."""
     def setUp(self):
         self.fake = FakeOllama()
         self.url = self.fake.__enter__()
@@ -190,10 +194,21 @@ class GuiTests(unittest.TestCase):
     def tearDown(self):
         (app.messagebox.askyesno, app.messagebox.showerror,
          app.messagebox.showinfo) = self._orig
+        # Let the app's background work (downloads, chat replies, refreshes)
+        # finish first. If a background thread held the last reference to
+        # this window, Python would clean it up from the wrong thread and Tk
+        # would crash the whole test run.
+        self.win.new_chat()                     # stops any streaming reply
+        deadline = time.time() + 10
+        while time.time() < deadline and any(
+                t.is_alive() and "(worker)" in t.name for t in threading.enumerate()):
+            self.pump(0.05)
         # Cancel the app's repeating timer so closing the test window is quiet.
         for job in self.win.tk.splitlist(self.win.tk.call("after", "info")):
             self.win.after_cancel(job)
         self.win.destroy()
+        del self.win
+        gc.collect()                            # clean up here, on the main thread
         self.fake.__exit__(None, None, None)
 
     def pump(self, seconds):
@@ -209,8 +224,11 @@ class GuiTests(unittest.TestCase):
         self.pump(0.5)
         return any(m.get("name") == "__marker__" for m in self.win.models)
 
+
+@unittest.skipUnless(HAVE_GUI, "Tkinter display not available")
+class GuiTests(GuiBase):
     def test_startup_connects_to_fake_ollama(self):
-        self.assertEqual([m["name"] for m in self.win.models], ["good-model"])
+        self.assertEqual([m["name"] for m in self.win.models], ["good-model", "other-model"])
         self.assertIn("connected", self.win.connection_label.cget("text"))
 
     def test_event_loop_alive_normally(self):
@@ -321,12 +339,178 @@ class GuiTests(unittest.TestCase):
         self.assertTrue(status.winfo_ismapped())
         self.assertLessEqual(bottom, window_bottom, "Download status is cut off")
 
+    def test_dashboard_status_online_is_green(self):
+        self.assertEqual(self.win.status_value_label.cget("text"), "ONLINE")
+        self.assertEqual(self.win.status_value_label.cget("fg"), self.win.GREEN)
+
+    def test_dashboard_status_offline_is_red_not_green(self):
+        self.win.events.put(("data", [], [], "connection refused"))
+        self.pump(0.5)
+        self.assertEqual(self.win.status_value_label.cget("text"), "OFFLINE")
+        self.assertEqual(self.win.status_value_label.cget("fg"), self.win.RED)
+
+    def test_dashboard_status_while_checking_is_not_green(self):
+        self.win.ollama_state = "checking"
+        self.win.show_page("Dashboard")
+        self.assertEqual(self.win.status_value_label.cget("text"), "CHECKING…")
+        self.assertNotEqual(self.win.status_value_label.cget("fg"), self.win.GREEN)
+
+    def test_model_dropdown_is_dark_and_readable(self):
+        style = app.ttk.Style(self.win)
+        field = dict(style.map("TCombobox", "fieldbackground"))
+        text = dict(style.map("TCombobox", "foreground"))
+        self.assertEqual(str(field.get("readonly")), self.win.PANEL2)
+        self.assertEqual(str(text.get("readonly")), self.win.TEXT)
+
     def test_dashboard_says_how_many_more_models(self):
         many = [{"name": f"m{i}", "size": 0} for i in range(10)]
         self.win.events.put(("data", many, [], None))
         self.pump(0.5)
         self.assertEqual(self.win.dashboard_more_label.cget("text"),
                          "+ 3 more  ·  see Models")
+
+
+
+# --------------------------------------------------------------------------
+# Chat history (v0.1.2): what's on screen must be exactly what gets sent
+# --------------------------------------------------------------------------
+@unittest.skipUnless(HAVE_GUI, "Tkinter display not available")
+class ChatTests(GuiBase):
+    def setUp(self):
+        super().setUp()
+        fake_ollama.CHAT_REQUESTS.clear()
+        self.win.show_page("Chat")
+
+    def say(self, text, model=None, wait=1.0):
+        if model:
+            self.win.model_var.set(model)
+        self.win.chat_input.delete("1.0", "end")
+        self.win.chat_input.insert("1.0", text)
+        self.win.send_chat()
+        self.pump(wait)
+
+    def pick_model(self, model):
+        """Pick a model the way a user does: through the drop-down."""
+        self.win.model_var.set(model)
+        self.win.model_combo.event_generate("<<ComboboxSelected>>")
+        self.pump(0.2)
+
+    def screen(self):
+        return self.win.chat_text.get("1.0", "end")
+
+    def last_sent(self):
+        return [m["content"] for m in fake_ollama.CHAT_REQUESTS[-1]["messages"]]
+
+    def test_no_blank_line_between_label_and_reply(self):
+        self.say("hi", "good-model")
+        self.assertIn("LOCAL MODEL  ·  good-model\nHello there.", self.screen())
+
+    def test_conversation_still_shown_after_leaving_and_returning(self):
+        self.say("first question", "good-model")
+        self.win.show_page("Dashboard")
+        self.win.show_page("Chat")
+        self.assertIn("first question", self.screen())
+        self.assertIn("Hello there.", self.screen())
+        self.assertEqual(self.win.model_var.get(), "good-model")
+
+    def test_what_is_sent_matches_the_screen(self):
+        """THE v0.1.1 BUG: leave Chat, come back, and old hidden messages
+        were still sent. Now everything sent must be visible."""
+        self.say("message one", "good-model")
+        self.win.show_page("Models")
+        self.win.show_page("Chat")
+        self.say("message two")
+        sent = self.last_sent()
+        self.assertEqual(sent, ["message one", "Hello there.", "message two"])
+        for content in sent:
+            self.assertIn(content, self.screen())
+
+    def test_switching_model_starts_a_new_chat(self):
+        self.say("secret for good-model", "good-model")
+        self.pick_model("other-model")
+        self.assertNotIn("secret for good-model", self.screen())
+        self.assertIn("Switched to other-model", self.screen())
+        self.say("hello other")
+        self.assertEqual(fake_ollama.CHAT_REQUESTS[-1]["model"], "other-model")
+        self.assertEqual(self.last_sent(), ["hello other"])
+
+    def test_model_change_without_dropdown_event_is_still_safe(self):
+        self.say("secret for good-model", "good-model")
+        self.win.model_var.set("other-model")   # changed some other way
+        self.say("hello other")
+        self.assertEqual(self.last_sent(), ["hello other"])
+
+    def test_new_chat_button_clears_everything(self):
+        self.say("old topic", "good-model")
+        self.win.new_chat()
+        self.assertNotIn("old topic", self.screen())
+        self.assertEqual(self.win.messages, [])
+        self.say("new topic")
+        self.assertEqual(self.last_sent(), ["new topic"])
+
+    def test_new_chat_during_a_reply_throws_the_old_reply_away(self):
+        self.say("long answer please", "slow-chat", wait=0.5)
+        self.assertTrue(self.win.chat_busy)
+        self.win.new_chat()
+        self.pump(3.0)                          # old reply would still arrive
+        self.assertEqual(self.win.messages, [])
+        self.assertNotIn("slow part", self.screen())
+        self.assertEqual(str(self.win.send_button.cget("state")), "normal")
+
+    def test_cannot_send_again_while_reply_is_streaming(self):
+        self.say("one", "slow-chat", wait=0.3)
+        self.assertEqual(str(self.win.send_button.cget("state")), "disabled")
+        self.say("two", wait=0.1)
+        self.assertEqual(len(fake_ollama.CHAT_REQUESTS), 1)
+        self.win.new_chat()
+
+    def test_leaving_chat_while_reply_streams_keeps_the_reply(self):
+        self.say("tell me", "slow-chat", wait=0.4)
+        self.win.show_page("Dashboard")
+        self.pump(3.0)
+        self.win.show_page("Chat")
+        self.assertFalse(self.win.chat_busy)
+        self.assertIn("slow part 7.", self.screen())
+        self.assertEqual(self.win.messages[-1]["role"], "assistant")
+
+    def test_failed_message_is_not_resent_later(self):
+        self.say("lost message", "notfound-model")
+        self.assertEqual(self.win.messages, [])
+        self.assertEqual(self.win.chat_input.get("1.0", "end").strip(), "lost message",
+                         "Failed message should go back in the box for retrying")
+        self.win.chat_input.delete("1.0", "end")
+        self.say("hello", "good-model")
+        self.assertEqual(self.last_sent(), ["hello"])
+
+    def test_no_saved_history_after_restart(self):
+        """We do NOT claim saved history: a new window starts empty."""
+        self.say("hi", "good-model")
+        settings_text = app.config_path().read_text(encoding="utf-8")
+        self.assertNotIn("hi", json_values(settings_text))
+
+
+def json_values(text):
+    import json
+    return [str(v) for v in json.loads(text).values()]
+
+
+@unittest.skipUnless(HAVE_GUI, "Tkinter display not available")
+class IconTests(GuiBase):
+    def test_icon_files_exist(self):
+        self.assertTrue(app.resource_path("assets/icon.png").exists())
+        self.assertTrue(app.resource_path("assets/icon.ico").exists())
+
+    def test_window_icon_loaded(self):
+        self.assertIsNotNone(self.win.icon_image)
+
+    def test_sidebar_logo_loaded(self):
+        self.assertTrue(app.resource_path("assets/logo_small.png").exists())
+        self.assertIsNotNone(self.win.logo_small)
+
+    def test_build_script_bundles_every_asset_the_app_loads(self):
+        script = (app.resource_path("build_exe.bat")).read_text(encoding="utf-8")
+        for name in ("icon.png", "icon.ico", "logo_small.png"):
+            self.assertIn(f"assets\\{name};assets", script)
 
 
 if __name__ == "__main__":
