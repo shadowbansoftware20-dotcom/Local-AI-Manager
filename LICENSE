@@ -1,0 +1,24 @@
+Copyright (c) 2026 SHADOWBAN. All rights reserved.
+
+SHADOWBAN Local AI Manager ("the Software") is source-available, not open source.
+
+You may:
+  - view and inspect the source code to check what the Software does;
+  - download and run the Software on your own computer for personal use,
+    testing and evaluation.
+
+You may not, without written permission from SHADOWBAN:
+  - copy, modify, merge, publish, distribute, sublicense or sell the Software
+    or any part of it;
+  - use the Software or its code in another product or service;
+  - remove or change this notice.
+
+Publishing this repository on GitHub also grants GitHub users the limited
+rights described in GitHub's Terms of Service (such as viewing and forking
+on GitHub). No other rights are granted.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY ARISING FROM THE USE OF THE SOFTWARE.
