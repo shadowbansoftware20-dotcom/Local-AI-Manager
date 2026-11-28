@@ -21,7 +21,9 @@ Developed by **SHADOWBAN**, an independent software brand focused on practical, 
 
 ![Models page](assets/models.png)
 
-*Screenshots are of the real app, taken in the automated test environment with a simulated Ollama server.*
+![Chat](assets/chat.png)
+
+*Real screenshots on Windows with a local Ollama installation.*
 
 ## Privacy
 
@@ -40,11 +42,11 @@ Files the app creates:
 
 ## Current status
 
-**Version 0.1.2** — beta preparation.
+**Version 0.1.2** — public beta ([Pre-release](https://github.com/shadowbansoftware20-dotcom/Local-AI-Manager/releases/tag/v0.1.2)).
 
 - 45 automated tests pass against a simulated Ollama server.
-- Version 0.1.1 was tested on real Windows with real Ollama (downloads, failed downloads, page switching, model dates, chat).
-- **Version 0.1.2 and the packaged Windows app are still being tested on real Windows.**
+- The packaged Windows app was tested on the developer's Windows PC with real Ollama: downloads, failed downloads, switching pages mid-download, switching models, New chat, and closing and reopening.
+- It has not yet been tested on other people's PCs. That's what the beta is for, so please [report anything that goes wrong](https://github.com/shadowbansoftware20-dotcom/Local-AI-Manager/issues/new/choose).
 
 ### Known limitations
 
@@ -63,11 +65,10 @@ No extra Python packages are needed. The app uses only the standard library and 
 
 ## Download (Windows)
 
-When a release is available:
-
-1. Go to the **Releases** page of this repository and download `SHADOWBAN_Local_AI_Manager_v…_Windows.zip`.
+1. Go to the [Releases page](https://github.com/shadowbansoftware20-dotcom/Local-AI-Manager/releases) and download `SHADOWBAN_Local_AI_Manager_v0.1.2_Windows.zip`.
 2. Unzip it anywhere.
-3. Open the folder and run `SHADOWBAN Local AI Manager.exe`.
+3. Open the folder and run `SHADOWBAN Local AI Manager.exe`. Keep the `_internal` folder next to it.
+4. Make sure [Ollama](https://ollama.com) is installed and running.
 
 The app is not code-signed yet, so Windows SmartScreen may say *"Windows protected your PC"*. Click **More info → Run anyway** if you trust the download. You can check the zip against the SHA-256 checksum in the release notes, or run from source instead.
 
