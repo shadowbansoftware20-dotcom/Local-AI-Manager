@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Build output (PyInstaller)
+build/
+dist/
+*.spec
+
+# Local app data, in case it ever ends up in the project folder
+settings.json
+settings.corrupt.json
+*.log
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store

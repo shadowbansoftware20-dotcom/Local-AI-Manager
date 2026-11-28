@@ -4,8 +4,11 @@ SHADOWBAN Local AI Manager ("the Software") is source-available, not open source
 
 You may:
   - view and inspect the source code to check what the Software does;
-  - download and run the Software on your own computer for personal use,
-    testing and evaluation.
+  - download and run the Software, from source or from an official release
+    (for example the Windows .exe from this repository's Releases page), on
+    your own computer for personal use, testing and evaluation, including
+    taking part in beta testing;
+  - share feedback, bug reports, screenshots and reviews of the Software.
 
 You may not, without written permission from SHADOWBAN:
   - copy, modify, merge, publish, distribute, sublicense or sell the Software

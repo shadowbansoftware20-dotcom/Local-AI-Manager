@@ -14,7 +14,7 @@ Developed by **SHADOWBAN**, an independent software brand focused on practical, 
 - Installed model list with size, date and running status
 - Download models (asks you to confirm first)
 - Unload a model from memory
-- Streaming chat with a local model
+- Streaming chat with a local model, with a **New chat** button
 - Ollama server address setting
 - Settings saved between sessions
 - Local error log
@@ -40,17 +40,18 @@ Files the app creates:
 
 ## Current status
 
-**Version 0.1.1** — early development, preparing for beta.
+**Version 0.1.2** — beta preparation.
 
-- 26 automated tests pass against a simulated Ollama server.
-- **Testing on real Windows with real Ollama is still in progress.**
+- 45 automated tests pass against a simulated Ollama server.
+- Version 0.1.1 was tested on real Windows with real Ollama (downloads, failed downloads, page switching, model dates, chat).
+- **Version 0.1.2 and the packaged Windows app are still being tested on real Windows.**
 
 ### Known limitations
 
 - No check for free disk space before downloading. Models can be several GB.
 - No handling for models too large for your RAM/VRAM yet.
 - Downloads cannot be cancelled.
-- Chat history is not saved when you close the app.
+- Chat history is not saved when you close the app. Switching model starts a new chat.
 
 ## Requirements
 
@@ -59,6 +60,16 @@ Files the app creates:
 - Ollama installed and running
 
 No extra Python packages are needed. The app uses only the standard library and Tkinter.
+
+## Download (Windows)
+
+When a release is available:
+
+1. Go to the **Releases** page of this repository and download `SHADOWBAN_Local_AI_Manager_v…_Windows.zip`.
+2. Unzip it anywhere.
+3. Open the folder and run `SHADOWBAN Local AI Manager.exe`.
+
+The app is not code-signed yet, so Windows SmartScreen may say *"Windows protected your PC"*. Click **More info → Run anyway** if you trust the download. You can check the zip against the SHA-256 checksum in the release notes, or run from source instead.
 
 ## Run from source
 
@@ -77,6 +88,10 @@ python -m unittest discover -s tests -v
 ```
 
 The tests use a fake Ollama server (`tests/fake_ollama.py`), so real Ollama is not needed. They never touch your real settings.
+
+## Build the Windows app yourself
+
+Double-click `build_exe.bat`. It runs the tests first, installs PyInstaller (a build tool only), builds the app, and creates a zip in `dist\`.
 
 ## Changelog
 

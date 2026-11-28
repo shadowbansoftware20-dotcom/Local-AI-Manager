@@ -1,0 +1,2 @@
+# Only needed to BUILD the Windows .exe. The app itself needs no packages.
+pyinstaller>=6.0

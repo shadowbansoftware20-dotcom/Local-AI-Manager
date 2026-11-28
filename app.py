@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import queue
+import sys
 import threading
 import urllib.request
 import urllib.error
@@ -19,7 +20,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 
 APP_NAME = "Local AI Manager"
-APP_VERSION = "0.1.1"
+APP_VERSION = "0.1.2"
 COMPANY = "SHADOWBAN"
 DEFAULT_URL = "http://localhost:11434"
 DEFAULT_SETTINGS = {"ollama_url": DEFAULT_URL, "last_model": ""}
@@ -33,6 +34,13 @@ def app_folder() -> Path:
     folder = root / "Shadowban" / "LocalAIManager"
     folder.mkdir(parents=True, exist_ok=True)
     return folder
+
+
+def resource_path(relative: str) -> Path:
+    """Find a bundled file both when run from source and inside the .exe
+    (PyInstaller unpacks bundled files to sys._MEIPASS)."""
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return base / relative
 
 
 def config_path() -> Path:
@@ -75,6 +83,10 @@ def save_settings(data):
 
 class OllamaError(Exception):
     """An error message reported by the Ollama server itself."""
+
+
+class _ChatCancelled(Exception):
+    """Raised inside a chat stream to stop it when a new chat is started."""
 
 
 def _error_from_http(exc: urllib.error.HTTPError) -> OllamaError:
@@ -177,13 +189,20 @@ class ShadowbanApp(tk.Tk):
         self.geometry("1180x760")
         self.minsize(940, 620)
         self.configure(bg=self.BG)
+        self._set_icon()
         self.settings = load_settings()
         self.client = OllamaClient(self.settings.get("ollama_url", DEFAULT_URL))
         self.models = []
         self.running_models = []
         self.current_page = "Dashboard"
         self.selected_model = self.settings.get("last_model", "")
-        self.messages = []
+        self.messages = []          # the current conversation (memory only)
+        self.chat_model = None      # model the current conversation is with
+        self.chat_id = 0            # changes on every new chat
+        self.chat_busy = False      # a reply is streaming in
+        self.chat_partial = ""      # reply text received so far
+        self.chat_notice = None     # grey note shown at the top of the chat
+        self.ollama_state = "checking"  # "checking", "online" or "offline"
         self.pull_status_text = "Enter an Ollama model name, then select Download."
         self.events = queue.Queue()
         self._build_style()
@@ -191,6 +210,22 @@ class ShadowbanApp(tk.Tk):
         self.show_page("Dashboard")
         self.after(100, self._process_events)
         self.refresh_data()
+
+    def _set_icon(self):
+        """Use the SHADOWBAN icon instead of Tk's feather, on the window and
+        on pop-ups. A missing icon must never stop the app from starting."""
+        self.icon_image = None
+        try:
+            self.icon_image = tk.PhotoImage(file=str(resource_path("assets/icon.png")))
+            self.iconphoto(True, self.icon_image)    # True: also new windows
+        except Exception:
+            log.warning("Could not load icon.png", exc_info=True)
+        if sys.platform == "win32":
+            try:
+                # "default" makes Windows pop-ups use it too.
+                self.iconbitmap(default=str(resource_path("assets/icon.ico")))
+            except Exception:
+                log.warning("Could not load icon.ico", exc_info=True)
 
     def _build_style(self):
         style = ttk.Style(self)
@@ -205,6 +240,19 @@ class ShadowbanApp(tk.Tk):
         style.configure("TCombobox", fieldbackground=self.PANEL2,
                         background=self.PANEL2, foreground=self.TEXT,
                         arrowcolor=self.TEXT)
+        # A read-only drop-down otherwise turns light grey with pale text.
+        style.map("TCombobox",
+                  fieldbackground=[("readonly", self.PANEL2)],
+                  background=[("readonly", self.PANEL2)],
+                  foreground=[("readonly", self.TEXT)],
+                  selectbackground=[("readonly", self.PANEL2)],
+                  selectforeground=[("readonly", self.TEXT)])
+        # The list that opens under the drop-down.
+        self.option_add("*TCombobox*Listbox.background", self.PANEL2)
+        self.option_add("*TCombobox*Listbox.foreground", self.TEXT)
+        self.option_add("*TCombobox*Listbox.selectBackground", self.PURPLE_DARK)
+        self.option_add("*TCombobox*Listbox.selectForeground", self.TEXT)
+        self.option_add("*TCombobox*Listbox.font", ("Segoe UI", 10))
 
     def _build_shell(self):
         self.sidebar = tk.Frame(self, bg="#0e1118", width=225)
@@ -213,10 +261,23 @@ class ShadowbanApp(tk.Tk):
 
         brand = tk.Frame(self.sidebar, bg="#0e1118")
         brand.pack(fill="x", padx=22, pady=(26, 30))
-        tk.Label(brand, text="◈  SHADOWBAN", bg="#0e1118", fg=self.TEXT,
-                 font=("Segoe UI Semibold", 15)).pack(anchor="w")
+        title_row = tk.Frame(brand, bg="#0e1118")
+        title_row.pack(anchor="w")
+        indent = 29
+        try:
+            self.logo_small = tk.PhotoImage(file=str(resource_path("assets/logo_small.png")))
+            tk.Label(title_row, image=self.logo_small, bg="#0e1118").pack(side="left")
+            indent = self.logo_small.width() + 8
+            name = "SHADOWBAN"
+        except Exception:
+            log.warning("Could not load logo_small.png", exc_info=True)
+            self.logo_small = None
+            name = "◈  SHADOWBAN"
+        tk.Label(title_row, text=name, bg="#0e1118", fg=self.TEXT,
+                 font=("Segoe UI Semibold", 15)).pack(side="left",
+                                                      padx=(8 if self.logo_small else 0, 0))
         tk.Label(brand, text="LOCAL AI MANAGER", bg="#0e1118", fg=self.PURPLE,
-                 font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=(29, 0), pady=(5, 0))
+                 font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=(indent, 0), pady=(5, 0))
 
         tk.Label(self.sidebar, text="WORKSPACE", bg="#0e1118", fg="#606b7e",
                  font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=22, pady=(0, 10))
@@ -323,6 +384,7 @@ class ShadowbanApp(tk.Tk):
         kind = event[0]
         if kind == "data":
             _, self.models, self.running_models, error = event
+            self.ollama_state = "offline" if error else "online"
             if error:
                 self.connection_label.config(text="●  Ollama offline", fg=self.RED)
             else:
@@ -342,9 +404,11 @@ class ShadowbanApp(tk.Tk):
             if self._widget_alive("pull_status"):
                 self.pull_status.config(text=status)
         elif kind == "chat_piece":
-            self._append_chat_piece(event[1])
+            self._on_chat_piece(event[1], event[2])
         elif kind == "chat_done":
-            self._finish_chat(event[1])
+            self._on_chat_done(event[1])
+        elif kind == "chat_failed":
+            self._on_chat_failed(event[1], event[2])
         elif kind == "error":
             messagebox.showerror("SHADOWBAN", event[1])
 
@@ -359,11 +423,16 @@ class ShadowbanApp(tk.Tk):
         stats = tk.Frame(self.body, bg=self.BG)
         stats.pack(fill="x", pady=(0, 20))
         running_count = len(self.running_models)
+        status_text, status_colour = {
+            "checking": ("CHECKING…", self.MUTED),
+            "online": ("ONLINE", self.GREEN),
+            "offline": ("OFFLINE", self.RED),
+        }[self.ollama_state]
         cards = [
             ("INSTALLED MODELS", str(len(self.models)), "Available in your library", self.PURPLE),
             ("CURRENTLY RUNNING", str(running_count), "Loaded in Ollama memory", self.GREEN),
-            ("OLLAMA STATUS", "ONLINE" if self.connection_label.cget("fg") == self.GREEN else "CHECK",
-             self.settings.get("ollama_url", DEFAULT_URL), self.GREEN),
+            ("OLLAMA STATUS", status_text,
+             self.settings.get("ollama_url", DEFAULT_URL), status_colour),
         ]
         for i, (label, value, sub, accent) in enumerate(cards):
             card = self._card(stats)
@@ -371,8 +440,11 @@ class ShadowbanApp(tk.Tk):
             stats.grid_columnconfigure(i, weight=1)
             tk.Label(card, text=label, bg=self.PANEL, fg=self.MUTED,
                      font=("Segoe UI", 8, "bold")).pack(anchor="w")
-            tk.Label(card, text=value, bg=self.PANEL, fg=accent,
-                     font=("Segoe UI Semibold", 25)).pack(anchor="w", pady=(9, 1))
+            value_label = tk.Label(card, text=value, bg=self.PANEL, fg=accent,
+                                   font=("Segoe UI Semibold", 25))
+            value_label.pack(anchor="w", pady=(9, 1))
+            if label == "OLLAMA STATUS":
+                self.status_value_label = value_label
             tk.Label(card, text=sub, bg=self.PANEL, fg=self.MUTED,
                      font=("Segoe UI", 8)).pack(anchor="w")
 
@@ -385,7 +457,13 @@ class ShadowbanApp(tk.Tk):
         tk.Label(library, text="Your installed Ollama models", bg=self.PANEL,
                  fg=self.MUTED, font=("Segoe UI", 9)).pack(anchor="w", pady=(3, 14))
         if not self.models:
-            tk.Label(library, text="No models found yet.\nConnect Ollama or pull a model from Models.",
+            empty_text = {
+                "checking": "Connecting to Ollama…",
+                "online": "No models installed yet.\nDownload one from the Models page.",
+                "offline": "Can't reach Ollama.\nCheck that Ollama is running, "
+                           "or change the address in Settings.",
+            }[self.ollama_state]
+            tk.Label(library, text=empty_text,
                      bg=self.PANEL, fg=self.MUTED, justify="left",
                      font=("Segoe UI", 10)).pack(anchor="w", pady=12)
         else:
@@ -541,15 +619,23 @@ class ShadowbanApp(tk.Tk):
             self.refresh_data()
         threading.Thread(target=worker, daemon=True).start()
 
+    # ------------------------------------------------------------------ Chat
+    # The conversation lives in self.messages. The chat screen is always drawn
+    # from that same list, so what you see is exactly what gets sent to the
+    # model. Changing model or pressing "New chat" starts a fresh conversation.
+
     def _chat_page(self):
         self._clear_body()
         top = tk.Frame(self.body, bg=self.BG)
         top.pack(fill="x", pady=(0, 12))
         tk.Label(top, text="Chat privately with a model running on your own machine.",
                  bg=self.BG, fg=self.MUTED, font=("Segoe UI", 9)).pack(side="left")
-        self.model_var = tk.StringVar(value=self.selected_model)
+        start_model = self.chat_model if self.messages else self.selected_model
+        self.model_var = tk.StringVar(value=start_model)
         self.model_combo = ttk.Combobox(top, textvariable=self.model_var, state="readonly", width=30)
         self.model_combo.pack(side="right")
+        self.model_combo.bind("<<ComboboxSelected>>", self._on_model_selected)
+        self._button(top, "+  New chat", self.new_chat).pack(side="right", padx=(0, 10))
         self._update_model_choices()
         self.chat_card = self._card(self.body, padx=14, pady=14)
         self.chat_card.pack(fill="both", expand=True)
@@ -561,14 +647,18 @@ class ShadowbanApp(tk.Tk):
         self.chat_text.tag_configure("user", foreground=self.PURPLE, font=("Segoe UI Semibold", 10))
         self.chat_text.tag_configure("assistant", foreground=self.GREEN, font=("Segoe UI Semibold", 10))
         self.chat_text.tag_configure("body", foreground=self.TEXT)
+        self.chat_text.tag_configure("note", foreground=self.MUTED, font=("Segoe UI", 9, "italic"))
         composer = tk.Frame(self.chat_card, bg=self.PANEL)
         composer.pack(fill="x", pady=(12, 0))
         self.chat_input = tk.Text(composer, height=3, bg=self.PANEL2, fg=self.TEXT,
                                   insertbackground=self.TEXT, relief="flat", wrap="word",
                                   font=("Segoe UI", 10), padx=10, pady=8)
         self.chat_input.pack(side="left", fill="x", expand=True, padx=(0, 10))
-        self._button(composer, "Send  ➤", self.send_chat, True).pack(side="right", fill="y")
-        self._append_chat_line("SHADOWBAN", "Choose a model, then send a message to begin.", "assistant")
+        self.send_button = self._button(composer, "Send  ➤", self.send_chat, True)
+        self.send_button.config(disabledforeground="#3a3550")
+        self.send_button.pack(side="right", fill="y")
+        self._render_chat()
+        self._update_send_state()
 
     def _update_model_choices(self):
         if self._widget_alive("model_combo"):
@@ -577,30 +667,67 @@ class ShadowbanApp(tk.Tk):
             if self.model_var.get() not in names and names:
                 self.model_var.set(names[0])
 
-    def _append_chat_line(self, label, content, tag):
-        if not hasattr(self, "chat_text") or not self.chat_text.winfo_exists():
+    def _render_chat(self):
+        """Redraw the whole chat screen from self.messages."""
+        if not self._widget_alive("chat_text"):
             return
-        self.chat_text.config(state="normal")
-        self.chat_text.insert("end", label + "\n", tag)
-        self.chat_text.insert("end", content + "\n\n", "body")
-        self.chat_text.see("end")
-        self.chat_text.config(state="disabled")
+        t = self.chat_text
+        t.config(state="normal")
+        t.delete("1.0", "end")
+        if self.chat_notice:
+            t.insert("end", self.chat_notice + "\n\n", "note")
+        if not self.messages and not self.chat_busy:
+            chosen = self.model_var.get() if self._widget_alive("model_combo") else ""
+            hint = (f"Send a message to start chatting with {chosen}." if chosen
+                    else "Choose a model, then send a message to begin.")
+            t.insert("end", "SHADOWBAN\n", "assistant")
+            t.insert("end", hint + "\n\n", "body")
+        model_label = f"LOCAL MODEL  ·  {self.chat_model}"
+        for message in self.messages:
+            if message["role"] == "user":
+                t.insert("end", "YOU\n", "user")
+            else:
+                t.insert("end", model_label + "\n", "assistant")
+            t.insert("end", message["content"] + "\n\n", "body")
+        if self.chat_busy:                       # reply still streaming in
+            t.insert("end", model_label + "\n", "assistant")
+            t.insert("end", self.chat_partial, "body")
+        t.see("end")
+        t.config(state="disabled")
 
-    def _append_chat_piece(self, piece):
-        if hasattr(self, "chat_text") and self.chat_text.winfo_exists():
-            self.chat_text.config(state="normal")
-            self.chat_text.insert("end", piece, "body")
-            self.chat_text.see("end")
-            self.chat_text.config(state="disabled")
+    def _update_send_state(self):
+        if self._widget_alive("send_button"):
+            if self.chat_busy:
+                self.send_button.config(state="disabled", text="Replying…")
+            else:
+                self.send_button.config(state="normal", text="Send  ➤")
 
-    def _finish_chat(self, full_text):
-        self.messages.append({"role": "assistant", "content": full_text})
-        if hasattr(self, "chat_text") and self.chat_text.winfo_exists():
-            self.chat_text.config(state="normal")
-            self.chat_text.insert("end", "\n\n", "body")
-            self.chat_text.config(state="disabled")
+    def new_chat(self, notice=None):
+        """Forget the current conversation. A reply still streaming for the
+        old conversation is stopped and thrown away."""
+        self.chat_id += 1
+        self.messages = []
+        self.chat_busy = False
+        self.chat_partial = ""
+        self.chat_notice = notice
+        self._render_chat()
+        self._update_send_state()
+
+    def _switched_model_notice(self, model):
+        return (f"Switched to {model}. New chat started, so the previous "
+                f"conversation was not sent to this model.")
+
+    def _on_model_selected(self, _event=None):
+        model = self.model_var.get()
+        self.selected_model = model
+        self.settings["last_model"] = model
+        save_settings(self.settings)
+        if (self.messages or self.chat_busy) and model != self.chat_model:
+            self.new_chat(notice=self._switched_model_notice(model))
 
     def send_chat(self):
+        if self.chat_busy:
+            return
         model = self.model_var.get().strip()
         prompt = self.chat_input.get("1.0", "end").strip()
         if not model:
@@ -608,22 +735,71 @@ class ShadowbanApp(tk.Tk):
             return
         if not prompt:
             return
+        # Safety net: never send one model's conversation to another model.
+        if self.messages and model != self.chat_model:
+            self.new_chat(notice=self._switched_model_notice(model))
+        self.chat_model = model
         self.chat_input.delete("1.0", "end")
-        self._append_chat_line("YOU", prompt, "user")
         self.messages.append({"role": "user", "content": prompt})
-        self._append_chat_line("LOCAL MODEL", "", "assistant")
-        history = list(self.messages)
-        full = []
+        self.chat_busy = True
+        self.chat_partial = ""
+        self._render_chat()
+        self._update_send_state()
+
+        history = [dict(m) for m in self.messages]   # exactly what is on screen
+        chat_id = self.chat_id
+
         def worker():
+            def on_piece(piece):
+                if chat_id != self.chat_id:      # "New chat" was pressed
+                    raise _ChatCancelled()
+                self.events.put(("chat_piece", chat_id, piece))
             try:
-                self.client.chat_stream(model, history,
-                    lambda piece: (full.append(piece), self.events.put(("chat_piece", piece))))
-                self.events.put(("chat_done", "".join(full)))
+                self.client.chat_stream(model, history, on_piece)
+            except _ChatCancelled:
+                log.info("Discarded a reply from %s: a new chat was started", model)
+                return
             except Exception as exc:
                 log.exception("Chat failed with model %s", model)
-                self.events.put(("error", "Chat failed:\n"
-                                          + describe_error(exc, self.client.base_url)))
+                self.events.put(("chat_failed", chat_id,
+                                 describe_error(exc, self.client.base_url)))
+                return
+            self.events.put(("chat_done", chat_id))
         threading.Thread(target=worker, daemon=True).start()
+
+    def _on_chat_piece(self, chat_id, piece):
+        if chat_id != self.chat_id or not self.chat_busy:
+            return
+        self.chat_partial += piece
+        if self._widget_alive("chat_text"):
+            self.chat_text.config(state="normal")
+            self.chat_text.insert("end", piece, "body")
+            self.chat_text.see("end")
+            self.chat_text.config(state="disabled")
+
+    def _on_chat_done(self, chat_id):
+        if chat_id != self.chat_id or not self.chat_busy:
+            return
+        self.messages.append({"role": "assistant", "content": self.chat_partial})
+        self.chat_busy = False
+        self.chat_partial = ""
+        self._render_chat()
+        self._update_send_state()
+
+    def _on_chat_failed(self, chat_id, reason):
+        if chat_id != self.chat_id:
+            return
+        # Take the unanswered message back out of the conversation so it is
+        # not resent later, and put it back in the box so it can be retried.
+        prompt = self.messages.pop()["content"] if self.messages else ""
+        self.chat_busy = False
+        self.chat_partial = ""
+        self._render_chat()
+        self._update_send_state()
+        if prompt and self._widget_alive("chat_input") and \
+                not self.chat_input.get("1.0", "end").strip():
+            self.chat_input.insert("1.0", prompt)
+        messagebox.showerror("SHADOWBAN", "Chat failed:\n" + reason)
 
     def _settings_page(self):
         self._clear_body()
@@ -663,6 +839,14 @@ class ShadowbanApp(tk.Tk):
 
 if __name__ == "__main__":
     setup_logging()
+    if sys.platform == "win32":
+        try:
+            # Show our icon in the taskbar instead of Python's.
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+                "Shadowban.LocalAIManager")
+        except Exception:
+            log.warning("Could not set the taskbar app ID", exc_info=True)
     app = ShadowbanApp()
     # Log any unexpected error from a button or timer instead of losing it.
     app.report_callback_exception = (
