@@ -1,0 +1,122 @@
+
+name: Bug Report
+description: Report a problem with SHADOWBAN Local AI Manager
+title: "[BUG] "
+labels: ["bug"]
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve SHADOWBAN Local AI Manager!
+
+        Please describe the issue clearly.
+
+        IMPORTANT: Do not include passwords, usernames,
+        private conversations, API keys, or personal information.
+        Remove sensitive information from screenshots and logs.
+
+  - type: input
+    id: app_version
+    attributes:
+      label: Application Version
+      description: Which version are you using?
+      placeholder: "v0.1.2"
+    validations:
+      required: true
+
+  - type: input
+    id: windows_version
+    attributes:
+      label: Windows Version
+      placeholder: "Windows 11 24H2"
+    validations:
+      required: true
+
+  - type: input
+    id: ollama_version
+    attributes:
+      label: Ollama Version
+      placeholder: "Enter your Ollama version"
+    validations:
+      required: false
+
+  - type: textarea
+    id: hardware
+    attributes:
+      label: PC Specifications
+      description: RAM, GPU and processor (optional)
+      placeholder: |
+        RAM: 16 GB
+        GPU: NVIDIA RTX 5060
+        CPU:
+    validations:
+      required: false
+
+  - type: textarea
+    id: bug_description
+    attributes:
+      label: Bug Description
+      description: What went wrong?
+      placeholder: "Describe the issue..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open Local AI Manager
+        2. Navigate to...
+        3. Click...
+        4. Observe the problem
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behaviour
+      description: What should have happened?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual Behaviour
+      description: What happened instead?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How Often Does This Happen?
+      options:
+        - Every time
+        - Sometimes
+        - Only once
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or Logs
+      description: |
+        Optional. Remove private information before uploading.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: confirmation
+    attributes:
+      label: Before Submitting
+      options:
+        - label: I have removed sensitive information.
+          required: true
+        - label: I have checked for existing reports of this bug.
+          required: true
