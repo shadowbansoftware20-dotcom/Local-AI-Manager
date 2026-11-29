@@ -489,6 +489,92 @@ class ChatTests(GuiBase):
         self.assertNotIn("hi", json_values(settings_text))
 
 
+@unittest.skipUnless(HAVE_GUI, "Tkinter display not available")
+class PolishTests(GuiBase):
+    """v0.1.3 UI polish: new controls work and nothing gets duplicated."""
+
+    def test_header_actions_not_duplicated_by_refresh(self):
+        self.win.show_page("Dashboard")
+        for _ in range(3):
+            self.win.events.put(("data", self.win.models, [], None))
+            self.pump(0.3)
+        self.assertEqual(len(self.win.header_right.winfo_children()), 1)
+
+    def test_chat_header_has_one_picker_after_refresh(self):
+        self.win.show_page("Chat")
+        before = len(self.win.header_right.winfo_children())
+        self.win.events.put(("data", self.win.models, [], None))
+        self.pump(0.3)
+        self.assertEqual(len(self.win.header_right.winfo_children()), before)
+
+    def test_page_subtitle_changes_with_page(self):
+        self.win.show_page("Models")
+        self.assertIn("Manage the models", self.win.page_subtitle.cget("text"))
+        self.win.show_page("Settings")
+        self.assertIn("Connection", self.win.page_subtitle.cget("text"))
+
+    def test_enter_key_sends_message(self):
+        fake_ollama.CHAT_REQUESTS.clear()
+        self.win.deiconify()
+        self.win.show_page("Chat")
+        self.win.model_var.set("good-model")
+        self.win.chat_input.insert("1.0", "hello by enter")
+        self.win.chat_input.focus_force()
+        self.pump(0.2)
+        self.win.chat_input.event_generate("<Return>")
+        self.pump(1.0)
+        self.assertEqual(len(fake_ollama.CHAT_REQUESTS), 1)
+        self.assertEqual(fake_ollama.CHAT_REQUESTS[-1]["messages"][-1]["content"], "hello by enter")
+
+    def test_chat_status_line(self):
+        self.win.show_page("Chat")
+        self.assertIn("Enter to send", self.win.chat_status.cget("text"))
+
+    def test_download_status_is_colour_coded(self):
+        self.win.show_page("Models")
+        self.win.pull_entry.delete(0, "end")
+        self.win.pull_entry.insert(0, "good-model")
+        self.win.pull_model()
+        self.pump(1.5)
+        self.assertEqual(self.win.pull_status.cget("fg"), self.win.GREEN)
+        self.win.pull_entry.delete(0, "end")
+        self.win.pull_entry.insert(0, "missing-model")
+        self.win.pull_model()
+        self.pump(1.5)
+        self.assertEqual(self.win.pull_status.cget("fg"), self.win.RED)
+
+    def test_progress_bar_during_download_then_hidden(self):
+        self.win.show_page("Models")
+        self.win.pull_entry.delete(0, "end")
+        self.win.pull_entry.insert(0, "slow-model")
+        self.win.pull_model()
+        self.pump(1.0)                       # fake server has sent 10% then 60%
+        self.assertEqual(self.win.pull_progress.winfo_manager(), "pack")
+        self.assertGreater(float(self.win.pull_progress.cget("value")), 0)
+        self.pump(1.5)                       # finished
+        self.assertEqual(self.win.pull_progress.winfo_manager(), "")
+
+    def test_selection_hint_names_selected_model(self):
+        self.win.show_page("Models")
+        self.assertIn("Select a model", self.win.selection_hint.cget("text"))
+        self.win.model_tree.selection_set(self.win.model_tree.get_children()[0])
+        self.pump(0.2)
+        self.assertEqual(self.win.selection_hint.cget("text"), "Selected:  good-model")
+
+    def test_use_default_fills_address_without_saving(self):
+        self.win.show_page("Settings")
+        saved = app.load_settings()["ollama_url"]
+        self.win.url_entry.delete(0, "end")
+        self.win.url_entry.insert(0, "http://example:1")
+        self.win._use_default_url()
+        self.assertEqual(self.win.url_entry.get(), app.DEFAULT_URL)
+        self.assertEqual(app.load_settings()["ollama_url"], saved)
+
+    def test_no_characters_tk_cannot_draw(self):
+        source = (PROJECT / "app.py").read_text(encoding="utf-8")
+        self.assertEqual([c for c in source if ord(c) > 0xFFFF], [])
+
+
 def json_values(text):
     import json
     return [str(v) for v in json.loads(text).values()]
