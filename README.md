@@ -12,9 +12,9 @@ Developed by **SHADOWBAN**, an independent software brand focused on practical, 
 
 - Ollama connection status
 - Installed model list with size, date and running status
-- Download models (asks you to confirm first)
+- Download models, with a progress bar (asks you to confirm first)
 - Unload a model from memory
-- Streaming chat with a local model, with a **New chat** button
+- Streaming chat with a local model, with a **New chat** button (Enter to send)
 - Ollama server address setting
 - Settings saved between sessions
 - Local error log
@@ -42,10 +42,10 @@ Files the app creates:
 
 ## Current status
 
-**Version 0.1.2** — public beta ([Pre-release](https://github.com/shadowbansoftware20-dotcom/Local-AI-Manager/releases/tag/v0.1.2)).
+**Version 0.1.3** — public beta ([Pre-release](https://github.com/shadowbansoftware20-dotcom/Local-AI-Manager/releases/tag/v0.1.3)). New in 0.1.3: a polished, rounded interface. See [CHANGELOG.md](CHANGELOG.md).
 
-- 45 automated tests pass against a simulated Ollama server.
-- The packaged Windows app was tested on the developer's Windows PC with real Ollama: downloads, failed downloads, switching pages mid-download, switching models, New chat, and closing and reopening.
+- 55 automated tests pass against a simulated Ollama server.
+- Tested on the developer's Windows PC with real Ollama (downloads, failed downloads, switching pages mid-download, switching models, New chat, closing and reopening, and the 0.1.3 interface).
 - It has not yet been tested on other people's PCs. That's what the beta is for, so please [report anything that goes wrong](https://github.com/shadowbansoftware20-dotcom/Local-AI-Manager/issues/new/choose).
 
 ### Known limitations
@@ -65,7 +65,7 @@ No extra Python packages are needed. The app uses only the standard library and 
 
 ## Download (Windows)
 
-1. Go to the [Releases page](https://github.com/shadowbansoftware20-dotcom/Local-AI-Manager/releases) and download `SHADOWBAN_Local_AI_Manager_v0.1.2_Windows.zip`.
+1. Go to the [Releases page](https://github.com/shadowbansoftware20-dotcom/Local-AI-Manager/releases) and download `SHADOWBAN_Local_AI_Manager_v0.1.3_Windows.zip`.
 2. Unzip it anywhere.
 3. Open the folder and run `SHADOWBAN Local AI Manager.exe`. Keep the `_internal` folder next to it.
 4. Make sure [Ollama](https://ollama.com) is installed and running.

@@ -2,6 +2,33 @@
 
 All notable changes to SHADOWBAN Local AI Manager.
 
+## 0.1.3 — 2026-11-29 (UI polish)
+
+Visual and layout polish before wider beta testing. No features removed; downloading, chat, models and settings work as before.
+
+### Changed
+- Rounded corners throughout: cards, buttons, menu items, text boxes, the chat area, the model table frame and badges (drawn with the standard library, no new packages).
+- Page header: subtitle sits under the title; page actions (Refresh, model picker, New chat) moved to the top right.
+- Sidebar: consistent menu items with a purple active marker and hover states (replaces mismatched icons); more readable small labels.
+- One consistent button style (same height, hover feedback) and text boxes with a border that turns purple when focused.
+- Dashboard: cleaner status cards, coloured status dot, "Connected · address" wording, model list with dividers and a RUNNING badge, privacy note.
+- Models: removed the bright table border, striped rows, right-aligned sizes, running models shown in green.
+- Chat: labelled model picker in the header, roomier message spacing, bordered message box, status line.
+- Settings: grouped into Connection, Privacy & data, and About.
+
+### Added (small usability touches)
+- Enter sends a chat message (Shift+Enter for a new line).
+- Download progress bar; download status is green when complete and red when it fails.
+- "Selected: …" hint on the Models page.
+- "Use default" button for the Ollama address (fills the box; Save still required).
+
+### Fixed
+- At small window sizes the chat message box and Send button could be pushed off screen.
+- Text in status cards and Settings no longer gets cut off on narrow windows.
+
+### Tests
+- 10 new tests (55 in total).
+
 ## 0.1.2 — 2026-11-28
 
 ### Fixed
